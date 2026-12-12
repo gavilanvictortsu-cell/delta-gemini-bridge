@@ -5,7 +5,10 @@ app.use(express.json());
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
 app.post("/chat", async (req, res) => {
-  const prompt = req.body && req.body.prompt ? String(req.body.prompt).trim() : "";
+  const prompt =
+    req.body && (req.body.prompt || req.body.message)
+      ? String(req.body.prompt || req.body.message).trim()
+      : "";
 
   if (!prompt) {
     return res.status(400).json({ reply: "Escribe algo primero." });
@@ -24,28 +27,30 @@ Si el usuario pide moverse, caminar, saltar o detenerse, añade al final una sol
 [ACTION:stop] para detenerse`;
 
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [
             {
-              parts: [{ text: `${systemPrompt}\n\nUsuario: ${prompt}` }]
-            }
-          ]
-        })
+              parts: [{ text: `${systemPrompt}\n\nUsuario: ${prompt}` }],
+            },
+          ],
+        }),
       }
     );
 
     const data = await response.json();
 
     if (!response.ok) {
-      return res.status(500).json({ reply: "Error al consultar Gemini." });
+      const apiMsg = data?.error?.message || "Error al consultar Gemini.";
+      console.error("Error API Gemini:", apiMsg);
+      return res.status(response.status).json({ reply: apiMsg });
     }
 
     let rawText =
-      data.candidates?.[0]?.content?.parts?.[0]?.text || "No pude generar respuesta.";
+      data?.candidates?.[0]?.content?.parts?.[0]?.text || "No pude generar respuesta.";
     let action = null;
 
     const match = rawText.match(/\[ACTION:(walk|step|jump|stop)\]/i);
@@ -56,7 +61,8 @@ Si el usuario pide moverse, caminar, saltar o detenerse, añade al final una sol
 
     return res.status(200).json({ reply: rawText, action });
   } catch (err) {
-    return res.status(500).json({ reply: "Error interno del servidor." });
+    console.error("Error interno:", err);
+    return res.status(500).json({ reply: `Error interno del servidor: ${err.message}` });
   }
 });
 
